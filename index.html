@@ -83,6 +83,8 @@ function createStrand(S,a,b){
  if(a===b||a.owner===0)return false;
  if(S.strands.some(s=>!s.dead&&s.from===a&&s.to===b))return false;
  if(strandsFrom(S,a).length>=SLOTS(a.e))return false; // bestehende Stränge bleiben, neue nur bei freiem Slot
+ // Richtungswechsel: bestehender Strang b->a (eigener) wird abgebaut, Energie kehrt zu b zurück
+ for(const r of S.strands)if(!r.dead&&r.from===b&&r.to===a&&r.owner===a.owner)cutStrand(S,r,r.len);
  S.strands.push({id:S.sid++,from:a,to:b,owner:a.owner,len:0,flow:0,pk:[],dead:false});return true;
 }
 function deliver(S,owner,n,amt){
