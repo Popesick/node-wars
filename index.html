@@ -17,7 +17,8 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 #msg{font-size:20px;text-align:center;font-weight:700}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hud"><span id="seedlbl"></span><button id="menuBtn">Menü</button></div>
+<div id="hud"><span id="seedlbl"></span><span style="display:flex;gap:8px"><button id="pauseBtn">⏸</button><button id="menuBtn">Menü</button></span></div>
+<div id="pauseLbl" style="display:none;position:fixed;top:45%;left:0;right:0;text-align:center;font-size:44px;font-weight:800;letter-spacing:.2em;opacity:.55;pointer-events:none">PAUSE</div>
 <div id="ov"><div class="card">
  <h1>Node Wars</h1><div id="msg"></div>
  <label>Kartengröße<select id="size"><option value="S">Klein</option><option value="M" selected>Mittel</option><option value="L">Groß</option></select></label>
@@ -269,14 +270,18 @@ cv.addEventListener('wheel',e=>{e.preventDefault();if(!S)return;const w=toWorld(
  cam.s=Math.max(.15,Math.min(3,cam.s*Math.exp(-e.deltaY*.0015)));cam.x=w.x-e.clientX/cam.s;cam.y=w.y-e.clientY/cam.s;resize.user=true},{passive:false});
 // ---- Spielstart / Menü
 const $=id=>document.getElementById(id);
-function start(st){S=st;resize.user=false;fit();$('ov').classList.add('hidden');$('seedlbl').textContent='Seed '+S.seed}
+function start(st){setPause(false);S=st;resize.user=false;fit();$('ov').classList.add('hidden');$('seedlbl').textContent='Seed '+S.seed}
 $('go').onclick=()=>{const size=$('size').value;let seed=$('seed').value.trim();if(!seed)seed=size+'-'+(1000+Math.floor(Math.random()*9000));
  start(gen(size,+$('opp').value,seed))};
 $('preset').onclick=()=>start(preset());
 $('menuBtn').onclick=()=>{$('msg').textContent='';$('ov').classList.remove('hidden')};
-let prevT=performance.now(),wasOver=0;
+let prevT=performance.now(),wasOver=0,paused=false;
+function setPause(p){paused=p;$('pauseBtn').textContent=p?'▶':'⏸';$('pauseLbl').style.display=p?'block':'none'}
+$('pauseBtn').onclick=()=>setPause(!paused);
+addEventListener('keydown',e=>{if(e.code==='Space'||e.key==='p'){e.preventDefault();setPause(!paused)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S&&!S.over)setPause(true)});
 function loop(now){const dt=Math.min(.1,(now-prevT)/1000);prevT=now;
- if(S){S.acc+=dt;while(S.acc>=STEP){step(S,STEP);S.acc-=STEP}
+ if(S){if(!paused&&$('ov').classList.contains('hidden'))S.acc+=dt;while(S.acc>=STEP){step(S,STEP);S.acc-=STEP}
   if(S.over&&!wasOver){$('msg').textContent=S.over>0?'🎉 Sieg!':'💀 Niederlage';$('ov').classList.remove('hidden')}wasOver=S.over}
  render(now/1000);requestAnimationFrame(loop)}
 resize();if(location.hash==='#preset')start(preset());requestAnimationFrame(loop);
