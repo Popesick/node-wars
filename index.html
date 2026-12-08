@@ -28,7 +28,7 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 </div></div>
 <script>
 // ====================== SIMULATION (kein DOM) ======================
-const R=44, UNIT=14, GROW=180, FLOW_INT=1, PKT=220, REGEN=0.5, CAP=100, STEP=1/30;
+const R=44, UNIT=14, GROW=180, FLOW_INT=1, PKT=220, REGEN=2, CAP=100, STEP=1/30;
 const SLOTS=e=>e>=40?3:e>=15?2:1;
 const AITYPES=[
  {name:'Rusher',color:'#ff9b3d',shape:'tri',w:{neu:.6,en:1.5,sup:.3}},
@@ -66,16 +66,18 @@ function gen(size,opp,seed){
  const factions=[{id:1,...PLAYER,ai:false}];
  for(let i=0;i<opp;i++)factions.push({id:2+i,...AITYPES[types[i%3]],ai:true});
  const nodes=pts.map((p,i)=>{const si=starts.indexOf(p);
-  return{id:i,x:p.x,y:p.y,owner:si>=0?si+1:0,e:si>=0?40:5+Math.floor(rnd()*40),hit:0}});
+  const r=rnd();return{id:i,x:p.x,y:p.y,owner:si>=0?si+1:0,e:si>=0?40:5+Math.floor(rnd()*40),hit:0,
+   type:si>=0?'std':r<.15?'plus':r<.30?'att':'std'}});
  return newState(P.W,P.H,nodes,factions,seed);
 }
 function preset(){
- const N=(x,y,o,e)=>({x,y,owner:o,e,hit:0});
- const nodes=[N(160,250,2,52),N(450,250,2,46),N(740,250,2,63),N(450,900,1,28),N(150,1250,1,39),N(750,1250,1,43)];
+ const N=(x,y,o,e,type='std')=>({x,y,owner:o,e,hit:0,type});
+ const nodes=[N(160,250,2,52,'att'),N(450,250,2,46,'plus'),N(740,250,2,63),N(450,900,1,28,'plus'),N(150,1250,1,39),N(750,1250,1,43)];
  nodes.forEach((n,i)=>n.id=i);
  const s=newState(900,1500,nodes,[{id:1,...PLAYER,ai:false},{id:2,...AITYPES[0],ai:true}],'STAGE-2400');
  return s;
 }
+const pktVal=s=>(s.from.type==='plus'&&s.to.owner===s.owner)||(s.from.type==='att'&&s.to.owner!==s.owner)?2:1;
 const strandsFrom=(S,n)=>S.strands.filter(s=>!s.dead&&s.from===n);
 function createStrand(S,a,b){
  if(a===b||a.owner===0)return false;
@@ -113,6 +115,7 @@ function step(S,dt){
   if(s.len<maxLen-.01){ // Reichweite wächst, 1 Energie pro Entfernungseinheit
    const dl=Math.min(GROW*dt,maxLen-s.len,Math.max(0,(s.from.e-1))*UNIT);
    if(dl>0){s.len+=dl;s.from.e-=dl/UNIT}
+   if(s.from.e<=1.001){retract(S,s);continue} // Energie reicht nicht bis zum Ziel: Strang bricht ab, Energie kehrt zurück
   }
   const connected=s.len>=L-.01&&!opp;
   if(connected){
@@ -122,7 +125,7 @@ function step(S,dt){
     if(s.from.e>=2&&!full){s.flow-=FLOW_INT;s.from.e-=1;s.pk.push(0)}else s.flow=FLOW_INT;
    }
    const keep=[];
-   for(let t of s.pk){t+=PKT*dt/L;if(t>=1)deliver(S,s.owner,s.to,1);else keep.push(t)}
+   for(let t of s.pk){t+=PKT*dt/L;if(t>=1)deliver(S,s.owner,s.to,pktVal(s));else keep.push(t)}
    s.pk=keep;
   }
  }
@@ -147,6 +150,9 @@ function aiAct(S,f){
    else if(m.owner!==f.id){sc=f.w.en*(1.3-m.e/Math.max(n.e,1));if(f.name==='Opportunist')sc+=(1-m.e/CAP)*.4}
    else{const front=S.nodes.some(o=>o.owner!==f.id&&o.owner!==0&&dist(o,m)<600);
     sc=front&&m.e<n.e*.6?f.w.sup*(.8-m.e/(n.e+1)):-1}
+   const friendly=m.owner===f.id;
+   if(n.type==='plus')sc+=friendly?.5:-.3;
+   if(n.type==='att')sc+=friendly?-.5:.3;
    sc-=cost/(n.e+10)*.8;sc+=Math.random()*.1;
    if(sc>bs){bs=sc;best=m}
   }
@@ -193,8 +199,11 @@ function drawNode(n,t){
  ctx.beginPath();ctx.arc(0,0,(R+16)*pulse,0,7);ctx.fill();ctx.stroke();
  const g=ctx.createRadialGradient(-R*.3,-R*.35,4,0,0,R);g.addColorStop(0,lerpC(c,1.35));g.addColorStop(1,lerpC(c,.8));
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,R*pulse,0,7);ctx.fill();
+ ctx.fillStyle='rgba(0,0,0,.25)';
+ if(n.type==='plus'){const a=R*.72,w=R*.26;ctx.fillRect(-w,-a,2*w,2*a);ctx.fillRect(-a,-w,2*a,2*w)}
+ else if(n.type==='att'){shapePath('tri',R*.75);ctx.fill()}
  const sp=shapeOf(n.owner);
- if(sp){ctx.fillStyle='rgba(0,0,0,.22)';shapePath(sp,R*.68);ctx.fill()}
+ if(sp){ctx.save();ctx.translate(R*.7,-R*.7);ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=2.5;shapePath(sp,10);ctx.fill();ctx.stroke();ctx.restore()}
  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const fs=Math.max(26,15/cam.s);ctx.font=`700 ${fs}px system-ui`;
  ctx.lineWidth=4;ctx.strokeStyle='rgba(0,0,0,.35)';
