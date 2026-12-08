@@ -90,7 +90,8 @@ function createStrand(S,a,b){
  S.strands.push({id:S.sid++,from:a,to:b,owner:a.owner,len:0,flow:0,pk:[],dead:false});return true;
 }
 function deliver(S,owner,n,amt){
- if(n.owner===owner){n.e=Math.min(CAP,n.e+amt);return}
+ if(n.owner===owner){if(n.e>=CAP-1){n.over=(n.over||0)+amt;return} // (fast) volle Zelle: eingehende Energie läuft durch
+  const tot=n.e+amt;n.e=Math.min(CAP,tot);if(tot>CAP)n.over=(n.over||0)+tot-CAP;return} // Überlauf wird in step() weitergeleitet
  n.e-=amt;n.hit=.25;
  if(n.e<0){n.owner=owner;n.e=Math.max(1,-n.e);
   for(const s of S.strands)if(s.from===n&&!s.dead){n.e=Math.min(CAP,n.e+s.len/UNIT+s.pk.length);s.dead=true} // Energie der alten Stränge fließt zurück in den Knoten
@@ -146,6 +147,14 @@ function step(S,dt){
    s.pk=keep;
   }
  }
+ for(const n of S.nodes){ // Knoten am Maximum geben zusätzlich eingehende Energie sofort über ihre Stränge ab
+  if(!(n.over>0))continue;
+  if(n.e<CAP-3){n.over=0;continue}
+  const outs=S.strands.filter(s=>!s.dead&&s.from===n&&s.len>=linkLen(n,s.to)-.01&&!(s.to.owner===s.owner&&s.to.e>=CAP-.5));
+  if(!outs.length){n.over=0;continue}
+  for(let g=0;g<60;g++){const s=outs[(n.rr=(n.rr||0)+1)%outs.length],v=pktVal(s);if(n.over<v)break;s.pk.push(0);n.over-=v}
+  if(n.over>4)n.over=4;
+ }
  S.strands=S.strands.filter(s=>!s.dead&&s.from.owner===s.owner);
  S.fx=S.fx.filter(f=>(f.t+=dt)<.8);
  S.factions.forEach((f,i)=>{if(f.ai&&(S.aiT[i]+=dt)>=1.2){S.aiT[i]=0;aiAct(S,f)}});
@@ -181,9 +190,15 @@ function aiAct(S,f){
 // ====================== RENDERER / EINGABE ======================
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let S=null,cam={x:0,y:0,s:1},dpr=1,lastFit=null;
-function resize(){dpr=window.devicePixelRatio||1;cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;if(S&&!resize.user)fit()}
-function fit(){if(!S)return;const s=Math.min(innerWidth/(S.W+160),innerHeight/(S.H+260));
- cam.s=s;cam.x=S.W/2-innerWidth/2/s;cam.y=S.H/2-innerHeight/2/s+40/s;}
+function resize(){dpr=window.devicePixelRatio||1;cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;if(S&&!resize.user)fit();else clampCam()}
+// Sichtbereich = Spielfeld plus kleiner Rand (oben mehr Platz für die Leiste)
+const bnd=()=>({x0:-60,x1:S.W+60,y0:-110,y1:S.H+60});
+function minScale(){const b=bnd();return Math.min(innerWidth/(b.x1-b.x0),innerHeight/(b.y1-b.y0))}
+function clampCam(){if(!S)return;const b=bnd();cam.s=Math.max(minScale(),Math.min(3,cam.s));
+ const vw=innerWidth/cam.s,vh=innerHeight/cam.s;
+ cam.x=vw>=b.x1-b.x0?(b.x0+b.x1-vw)/2:Math.max(b.x0,Math.min(b.x1-vw,cam.x));
+ cam.y=vh>=b.y1-b.y0?(b.y0+b.y1-vh)/2:Math.max(b.y0,Math.min(b.y1-vh,cam.y))}
+function fit(){if(!S)return;cam.s=minScale();clampCam()}
 addEventListener('resize',resize);
 const toWorld=(sx,sy)=>({x:sx/cam.s+cam.x,y:sy/cam.s+cam.y});
 const colorOf=o=>o===0?'#8a86a8':S.factions.find(f=>f.id===o).color;
@@ -270,9 +285,9 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
  moved+=Math.abs(e.clientX-prev.x)+Math.abs(e.clientY-prev.y);
  if(mode==='cam'&&ptrs.size===2){const [a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
-  const wc=toWorld(pinch.cx,pinch.cy);cam.s=Math.max(.15,Math.min(3,cam.s*d/pinch.d));cam.x=wc.x-cx/cam.s;cam.y=wc.y-cy/cam.s;
+  const wc=toWorld(pinch.cx,pinch.cy);cam.s=Math.max(.15,Math.min(3,cam.s*d/pinch.d));cam.x=wc.x-cx/cam.s;cam.y=wc.y-cy/cam.s;clampCam();
   pinch={d,cx,cy};resize.user=true;return}
- if(mode==='pan'){cam.x-=(e.clientX-prev.x)/cam.s;cam.y-=(e.clientY-prev.y)/cam.s;resize.user=true;return}
+ if(mode==='pan'){cam.x-=(e.clientX-prev.x)/cam.s;cam.y-=(e.clientY-prev.y)/cam.s;clampCam();resize.user=true;return}
  const w=toWorld(e.clientX,e.clientY);
  if(mode==='drag'&&drag){drag.pos=w;const m=snapAt(w,drag.node);drag.snap=m}
  else if(mode==='cut'){const last=trail[trail.length-1];trail.push(w);if(trail.length>14)trail.shift();
@@ -287,7 +302,7 @@ function up(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
  cv.style.cursor='';drag=null;trail=[];if(ptrs.size===0)mode='none';else if(mode==='cam'&&ptrs.size<2)mode='wait'}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('wheel',e=>{e.preventDefault();if(!S)return;const w=toWorld(e.clientX,e.clientY);
- cam.s=Math.max(.15,Math.min(3,cam.s*Math.exp(-e.deltaY*.0015)));cam.x=w.x-e.clientX/cam.s;cam.y=w.y-e.clientY/cam.s;resize.user=true},{passive:false});
+ cam.s=Math.max(.15,Math.min(3,cam.s*Math.exp(-e.deltaY*.0015)));cam.x=w.x-e.clientX/cam.s;cam.y=w.y-e.clientY/cam.s;clampCam();resize.user=true},{passive:false});
 // ---- Spielstart / Menü
 const $=id=>document.getElementById(id);
 function start(st){setPause(false);S=st;resize.user=false;fit();$('ov').classList.add('hidden');$('seedlbl').textContent='Seed '+S.seed}
