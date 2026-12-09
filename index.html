@@ -51,7 +51,7 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 </div></div>
 <script>
 // ====================== SIMULATION (kein DOM) ======================
-const R=44, UNIT=14, GROW=180, FLOW_INT=1, PKT=220, PUSH=150, AI_DELAY=2.5, STEP=1/30; // AI_DELAY in Echtzeit-Sekunden
+const R=44, UNIT=14, GROW=180, PKT=220, PUSH=150, AI_DELAY=2.5, STEP=1/30; // AI_DELAY in Echtzeit-Sekunden
 // Knotengrößen: cap = Maximalenergie, neutral = Startfüllung neutraler Knoten, slots = max. Stränge, regen = Energie/s, full = Produktion bei voller Zelle (fließt als Überlauf ab)
 const CLS={S:{cap:40,neutral:10,slots:2,regen:.8,r:36},M:{cap:80,neutral:20,slots:3,regen:1,r:44},L:{cap:120,neutral:35,slots:3,regen:1,full:1.5,r:54}};
 const SLOTS=n=>Math.min(n.maxSlots,n.e>=40?3:n.e>=15?2:1);
@@ -151,7 +151,7 @@ function deliver(S,owner,n,amt){
   const tot=n.e+amt;n.e=Math.min(n.cap,tot);if(tot>n.cap)n.over=(n.over||0)+tot-n.cap;return} // Überlauf wird in step() weitergeleitet
  n.e-=amt;n.hit=.25;
  if(n.e<0){n.owner=owner;n.e=Math.max(1,-n.e);
-  for(const s of S.strands)if(s.from===n&&!s.dead){n.e=Math.min(n.cap,n.e+s.len/UNIT+s.pk.length);s.dead=true} // Energie der alten Stränge fließt zurück in den Knoten
+  for(const s of S.strands)if(s.from===n&&!s.dead){n.e=Math.min(n.cap,n.e+s.len/UNIT);s.dead=true} // Energie der alten Stränge fließt zurück in den Knoten
   S.fx.push({x:n.x,y:n.y,t:0,c:owner});}
 }
 function cutStrand(S,s,dlen){ // dlen = Abstand ab Strangbeginn
@@ -160,7 +160,7 @@ function cutStrand(S,s,dlen){ // dlen = Abstand ab Strangbeginn
  s.from.e=Math.min(s.from.cap,s.from.e+dlen/UNIT);
  if(connected)deliver(S,s.owner,s.to,(s.len-dlen)/UNIT);
  for(const t of s.pk){ // Pakete: vor dem Schnitt zurück, dahinter ins Ziel
-  if(t*L>dlen)deliver(S,s.owner,s.to,1);else s.from.e=Math.min(s.from.cap,s.from.e+1)}
+  if(t*L>dlen)deliver(S,s.owner,s.to,1)}
  s.dead=true;
 }
 function retract(S,s){s.from.e=Math.min(s.from.cap,s.from.e+s.len/UNIT);s.dead=true}
@@ -168,7 +168,15 @@ function retract(S,s){s.from.e=Math.min(s.from.cap,s.from.e+s.len/UNIT);s.dead=t
 function step(S,dt){
  if(S.over)return;
  S.t+=dt;S.rt=(S.rt||0)+dt/(S.speed||1);
- for(const n of S.nodes){if(n.hit>0)n.hit-=dt;if(n.owner){if(n.e<n.cap)n.e=Math.min(n.cap,n.e+n.regen*dt);else if(n.full)n.over=(n.over||0)+n.full*dt}} // volle große Zelle: Produktion läuft als Überlauf ab
+ // Produktion: Abgabe kommt aus der Regeneration, nie aus dem Vorrat. Pro Zelle gilt: Abgabe <= Regeneration (bei voller Zelle: n.full bzw. regen)
+ const act=new Map();
+ for(const s of S.strands){s.rate=0;if(s.dead)continue;
+  if(s.len>=linkLen(s.from,s.to)-.01&&!(s.to.owner===s.owner&&s.to.e>=s.to.cap-.5)){if(!act.has(s.from))act.set(s.from,[]);act.get(s.from).push(s)}}
+ for(const n of S.nodes){if(n.hit>0)n.hit-=dt;if(!n.owner)continue;
+  const list=act.get(n)||[],full=n.e>=n.cap-.01,budget=full?(n.full||n.regen):n.regen,out=Math.min(list.length,budget);
+  for(const s of list)s.rate=out/list.length;
+  if(!full)n.e=Math.min(n.cap,n.e+(n.regen-out)*dt); // Rest der Regeneration füllt den Vorrat
+ }
  for(const s of S.strands)s.contact=false;
  for(const s of S.strands){ // Stränge gegnerischer Knoten treffen sich: stärkerer Knoten drückt den Kontaktpunkt vor
   if(s.dead)continue;
@@ -192,13 +200,9 @@ function step(S,dt){
    if(s.from.e<=1.001){retract(S,s);continue} // Energie reicht nicht bis zum Ziel: Strang bricht ab, Energie kehrt zurück
   }
   const connected=s.len>=L-.01;
-  if(!connected&&s.pk.length){s.from.e=Math.min(s.from.cap,s.from.e+s.pk.length);s.pk=[]}
+  if(!connected&&s.pk.length)s.pk=[];
   if(connected){
-   s.flow+=dt;
-   if(s.flow>=FLOW_INT){
-    const full=s.to.owner===s.owner&&s.to.e>=s.to.cap-.5;
-    if(s.from.e>=2&&!full){s.flow-=FLOW_INT;s.from.e-=1;s.pk.push(0)}else s.flow=FLOW_INT;
-   }
+   s.flow+=dt*s.rate;if(s.flow>=1){s.flow-=1;s.pk.push(0)} // ein Paket pro Energieeinheit, Rate durch Regeneration begrenzt
    const keep=[];
    for(let t of s.pk){t+=PKT*dt/L;if(t>=1)deliver(S,s.owner,s.to,pktVal(s));else keep.push(t)}
    s.pk=keep;
