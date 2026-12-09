@@ -26,7 +26,7 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 #msg{font-size:20px;text-align:center;font-weight:700}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hud"><span id="seedlbl"></span><span style="display:flex;gap:8px"><button id="speedBtn" title="Geschwindigkeit" style="min-width:52px;letter-spacing:-.1em">▸</button><button id="pauseBtn">⏸</button></span></div>
+<div id="hud"><span id="seedlbl"></span><span style="display:flex;gap:8px"><button id="speedBtn" title="Geschwindigkeit" style="min-width:64px;min-height:44px;font-size:20px;line-height:1;padding:8px 12px;letter-spacing:-.05em">▶</button><button id="pauseBtn" style="min-width:48px;min-height:44px;font-size:20px;line-height:1">⏸</button></span></div>
 <div id="toast" style="position:fixed;left:0;right:0;bottom:90px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s"><span style="background:#000a;padding:8px 14px;border-radius:10px;font-weight:700"></span></div>
 <div id="install" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;background:#251f42;border:1px solid #fff3;border-radius:14px;padding:12px;gap:8px;align-items:center;justify-content:space-between;z-index:5"><span>📲 Node Wars als App installieren?</span><span style="display:flex;gap:6px"><button id="instYes">Installieren</button><button id="instNo" style="background:#4a4270;color:#fff">Später</button></span></div>
 <div id="pm" class="hidden"><div class="card">
@@ -387,7 +387,7 @@ $('go').onclick=()=>{let size=$('size').value,shape=$('shape').value,seed=$('see
 $('preset').onclick=()=>launch({mode:'preset'});
 let prevT=performance.now(),wasOver=0,paused=false;
 function setPause(p){paused=p;$('pauseBtn').textContent=p?'▶':'⏸';$('pm').classList.toggle('hidden',!p||!S||!!S.over)}
-let cfg=null,speedIdx=0;const SPEEDS=[.5,1,2],SPEEDNAME=['langsam','mittel','schnell'],SPEEDTXT=['▸','▸▸','▸▸▸'];
+let cfg=null,speedIdx=0;const SPEEDS=[.5,1,2],SPEEDNAME=['langsam','mittel','schnell'],SPEEDTXT=['▶','▶▶','▶▶▶'];
 $('speedBtn').onclick=()=>{speedIdx=(speedIdx+1)%3;$('speedBtn').textContent=SPEEDTXT[speedIdx];toast('Geschwindigkeit: '+SPEEDNAME[speedIdx])};
 function launch(c){cfg=c;start(c.mode==='preset'?preset():gen(c.size,c.opp,c.seed,c.shape))}
 $('pmResume').onclick=()=>setPause(false);
