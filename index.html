@@ -44,7 +44,7 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 </div></div>
 <script>
 // ====================== SIMULATION (kein DOM) ======================
-const R=44, UNIT=14, GROW=180, FLOW_INT=1, PKT=220, REGEN=2, PUSH=150, CAP=100, STEP=1/30;
+const R=44, UNIT=14, GROW=180, FLOW_INT=1, PKT=220, REGEN=2, PUSH=150, AI_DELAY=1, CAP=100, STEP=1/30;
 const SLOTS=e=>e>=40?3:e>=15?2:1;
 const AITYPES=[
  {name:'Rusher',color:'#ff9b3d',shape:'tri',w:{neu:.6,en:1.5,sup:.3}},
@@ -57,7 +57,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const linkLen=(a,b)=>dist(a,b)-2*R;
 
 function newState(W,H,nodes,factions,seed){
- return{W,H,nodes,strands:[],factions,seed,t:0,sid:1,over:0,aiT:factions.map(()=>0),acc:0,fx:[]};
+ return{W,H,nodes,strands:[],factions,seed,t:0,sid:1,over:0,aiT:factions.map(()=>1.2),acc:0,fx:[]};
 }
 function gen(size,opp,seed){
  const rnd=rngFrom(seed);
@@ -176,7 +176,7 @@ function step(S,dt){
  }
  S.strands=S.strands.filter(s=>!s.dead&&s.from.owner===s.owner);
  S.fx=S.fx.filter(f=>(f.t+=dt)<.8);
- S.factions.forEach((f,i)=>{if(f.ai&&(S.aiT[i]+=dt)>=1.2){S.aiT[i]=0;aiAct(S,f)}});
+ S.factions.forEach((f,i)=>{if(f.ai&&S.t>=AI_DELAY&&(S.aiT[i]+=dt)>=1.2){S.aiT[i]=0;aiAct(S,f)}});
  const owners=new Set(S.nodes.map(n=>n.owner));
  if(!owners.has(1))S.over=-1;else if(!S.factions.some(f=>f.ai&&owners.has(f.id)))S.over=1;
 }
