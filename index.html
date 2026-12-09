@@ -2,6 +2,12 @@
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Node Wars</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#17132a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 html,body{margin:0;height:100%;background:#17132a;overflow:hidden;font-family:system-ui,sans-serif;color:#eee;touch-action:none;user-select:none}
 canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -19,6 +25,8 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 <canvas id="c"></canvas>
 <div id="hud"><span id="seedlbl"></span><span style="display:flex;gap:8px"><button id="pauseBtn">⏸</button><button id="menuBtn">Menü</button></span></div>
 <div id="pauseLbl" style="display:none;position:fixed;top:45%;left:0;right:0;text-align:center;font-size:44px;font-weight:800;letter-spacing:.2em;opacity:.55;pointer-events:none">PAUSE</div>
+<div id="toast" style="position:fixed;left:0;right:0;bottom:90px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s"><span style="background:#000a;padding:8px 14px;border-radius:10px;font-weight:700"></span></div>
+<div id="install" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;background:#251f42;border:1px solid #fff3;border-radius:14px;padding:12px;gap:8px;align-items:center;justify-content:space-between;z-index:5"><span>📲 Node Wars als App installieren?</span><span style="display:flex;gap:6px"><button id="instYes">Installieren</button><button id="instNo" style="background:#4a4270;color:#fff">Später</button></span></div>
 <div id="ov"><div class="card">
  <h1>Node Wars</h1><div id="msg"></div>
  <label>Kartengröße<select id="size"><option value="S">Klein</option><option value="M" selected>Mittel</option><option value="L">Groß</option></select></label>
@@ -79,6 +87,10 @@ function preset(){
  return s;
 }
 const pktVal=s=>(s.from.type==='plus'&&s.to.owner===s.owner)||(s.from.type==='att'&&s.to.owner!==s.owner)?2:1;
+// Energiebedarf für den Aufbau eines Strangs (ein gegnerischer Gegenstrang verkürzt den Weg)
+function reachNeed(S,a,b){const o=S.strands.find(x=>!x.dead&&x.from===b&&x.to===a&&x.owner!==a.owner);
+ return Math.max(0,(linkLen(a,b)-(o?o.len:0))/UNIT)}
+const canReach=(S,a,b)=>a.e-1>=reachNeed(S,a,b);
 const strandsFrom=(S,n)=>S.strands.filter(s=>!s.dead&&s.from===n);
 function createStrand(S,a,b){
  if(a===b||a.owner===0)return false;
@@ -152,7 +164,7 @@ function step(S,dt){
   if(n.e<CAP-3){n.over=0;continue}
   const outs=S.strands.filter(s=>!s.dead&&s.from===n&&s.len>=linkLen(n,s.to)-.01&&!(s.to.owner===s.owner&&s.to.e>=CAP-.5));
   if(!outs.length){n.over=0;continue}
-  for(let g=0;g<60;g++){const s=outs[(n.rr=(n.rr||0)+1)%outs.length],v=pktVal(s);if(n.over<v)break;s.pk.push(0);n.over-=v}
+  for(let g=0;g<60;g++){const s=outs[(n.rr=(n.rr||0)+1)%outs.length];if(n.over<1)break;s.pk.push(0);n.over-=1} // Plus-Zellen: Paket zählt beim Freund doppelt
   if(n.over>4)n.over=4;
  }
  S.strands=S.strands.filter(s=>!s.dead&&s.from.owner===s.owner);
@@ -225,6 +237,11 @@ function drawStrand(s){
  if(s.contact){ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.arc(ex,ey,9+3*Math.sin(performance.now()/90),0,7);ctx.stroke()}
  else if(s.len<L-.01){ctx.fillStyle=c;ctx.beginPath();ctx.arc(ex,ey,7,0,7);ctx.fill()}
 }
+function drawReach(a,snap){
+ const ok=!snap||canReach(S,a,snap),reach=Math.max(0,a.e-1)*UNIT+R;
+ ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=3;ctx.setLineDash([10,10]);
+ ctx.beginPath();ctx.arc(a.x,a.y,reach,0,7);ctx.stroke();ctx.setLineDash([]); // Reichweitenkreis der Quelle
+ return ok}
 function drawNode(n,t){
  const c=colorOf(n.owner),sh=n.hit>0?(Math.random()-.5)*6:0;
  const pulse=1+.035*Math.sin(t*(n.owner?3:1.2)+n.id);
@@ -256,10 +273,13 @@ function render(t){
  for(let x=0;x<=S.W;x+=150){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,S.H);ctx.stroke()}
  for(let y=0;y<=S.H;y+=150){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(S.W,y);ctx.stroke()}
  for(const s of S.strands)drawStrand(s);
- if(drag){const a=drag.node,p=drag.snap||drag.pos;
-  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=5;ctx.setLineDash([2,12]);ctx.lineCap='round';
+ if(drag){const a=drag.node,p=drag.snap||drag.pos,ok=drawReach(a,drag.snap);
+  ctx.strokeStyle=ok?'rgba(255,255,255,.7)':'#ff5a5a';ctx.lineWidth=5;ctx.setLineDash([2,12]);ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(drag.snap?p.x:p.x,p.y);ctx.stroke();ctx.setLineDash([]);
-  if(drag.snap){ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.arc(p.x,p.y,R+22,0,7);ctx.stroke()}}
+  if(drag.snap){ctx.strokeStyle=ok?'#fff':'#ff5a5a';ctx.lineWidth=4;ctx.beginPath();ctx.arc(p.x,p.y,R+22,0,7);ctx.stroke();
+   if(!ok){const need=reachNeed(S,a,drag.snap),fs=Math.max(24,14/cam.s);ctx.font=`700 ${fs}px system-ui`;ctx.textAlign='center';ctx.fillStyle='#ff8a8a';
+    ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=5;const tx=`Zu wenig Energie: ${Math.floor(a.e-1)} / ${Math.ceil(need)}`;
+    ctx.strokeText(tx,p.x,p.y-R-34);ctx.fillText(tx,p.x,p.y-R-34)}}}
  for(const n of S.nodes)drawNode(n,t);
  for(const f of S.fx){ctx.strokeStyle=colorOf(f.c);ctx.globalAlpha=1-f.t/.8;ctx.lineWidth=6;
   ctx.beginPath();ctx.arc(f.x,f.y,R+f.t*180,0,7);ctx.stroke();ctx.globalAlpha=1}
@@ -297,7 +317,7 @@ cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const pre
     S.strands=S.strands.filter(x=>!x.dead);break}}}});
 function segInterU(p,q,a,b){const r={x:q.x-p.x,y:q.y-p.y},s={x:b.x-a.x,y:b.y-a.y},d=r.x*s.y-r.y*s.x;return((a.x-p.x)*s.y-(a.y-p.y)*s.x)/d}
 function up(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
- if(mode==='drag'&&drag&&e.type==='pointerup'){const m=drag.snap||snapAt(drag.pos,drag.node);if(m)createStrand(S,drag.node,m)}
+ if(mode==='drag'&&drag&&e.type==='pointerup'){const m=drag.snap||snapAt(drag.pos,drag.node);if(m){if(!canReach(S,drag.node,m))toast('Zu wenig Energie für diese Verbindung');else if(!createStrand(S,drag.node,m)&&strandsFrom(S,drag.node).length>=SLOTS(drag.node.e))toast('Alle Stränge dieser Zelle sind belegt')}}
  if(mode==='cut'&&moved<10&&e.type==='pointerup'){const now=performance.now();if(now-lastTap<320){resize.user=false;fit()}lastTap=now}
  cv.style.cursor='';drag=null;trail=[];if(ptrs.size===0)mode='none';else if(mode==='cam'&&ptrs.size<2)mode='wait'}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -305,6 +325,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();if(!S)return;const w=toWorld(
  cam.s=Math.max(.15,Math.min(3,cam.s*Math.exp(-e.deltaY*.0015)));cam.x=w.x-e.clientX/cam.s;cam.y=w.y-e.clientY/cam.s;clampCam();resize.user=true},{passive:false});
 // ---- Spielstart / Menü
 const $=id=>document.getElementById(id);
+let toastT=0;function toast(t){const el=$('toast');el.firstChild.textContent=t;el.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>el.style.opacity=0,1800)}
 function start(st){setPause(false);S=st;resize.user=false;fit();$('ov').classList.add('hidden');$('seedlbl').textContent='Seed '+S.seed}
 $('go').onclick=()=>{const size=$('size').value;let seed=$('seed').value.trim();if(!seed)seed=size+'-'+(1000+Math.floor(Math.random()*9000));
  start(gen(size,+$('opp').value,seed))};
@@ -320,5 +341,14 @@ function loop(now){const dt=Math.min(.1,(now-prevT)/1000);prevT=now;
   if(S.over&&!wasOver){$('msg').textContent=S.over>0?'🎉 Sieg!':'💀 Niederlage';$('ov').classList.remove('hidden')}wasOver=S.over}
  render(now/1000);requestAnimationFrame(loop)}
 resize();if(location.hash==='#preset')start(preset());requestAnimationFrame(loop);
+// ---- PWA: Service Worker + automatisches Installationsangebot (Chrome/Android)
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+let deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;
+ let dismissed=false;try{dismissed=localStorage.getItem('nw-install-no')==='1'}catch(_){}
+ if(!dismissed)$('install').style.display='flex'});
+$('instYes').onclick=async()=>{$('install').style.display='none';if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice.catch(()=>{});deferredInstall=null};
+$('instNo').onclick=()=>{$('install').style.display='none';try{localStorage.setItem('nw-install-no','1')}catch(_){}};
+addEventListener('appinstalled',()=>{$('install').style.display='none';deferredInstall=null});
 window.NW={get S(){return S},step,createStrand,cutStrand,start,preset,gen};
 </script></body></html>
