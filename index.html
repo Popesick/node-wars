@@ -51,7 +51,7 @@ button{background:#fff;color:#222;font-weight:700;pointer-events:auto;box-shadow
 </div></div>
 <script>
 // ====================== SIMULATION (kein DOM) ======================
-const R=44, UNIT=14, GROW=180, PKT=220, PUSH=150, AI_DELAY=2.5, STEP=1/30; // AI_DELAY in Echtzeit-Sekunden
+const R=44, UNIT=14, GROW=180, PKT=220, PUSH=150, MAXR=3, AI_DELAY=2.5, STEP=1/30; // AI_DELAY in Echtzeit-Sekunden
 // Knotengrößen: cap = Maximalenergie, neutral = Startfüllung neutraler Knoten, slots = max. Stränge, regen = Energie/s, full = Produktion bei voller Zelle (fließt als Überlauf ab)
 const CLS={S:{cap:40,neutral:10,slots:2,regen:.8,r:36},M:{cap:80,neutral:20,slots:3,regen:1,r:44},L:{cap:120,neutral:35,slots:3,regen:1,full:1.5,r:54}};
 const SLOTS=n=>Math.min(n.maxSlots,n.e>=40?3:n.e>=15?2:1);
@@ -169,9 +169,12 @@ function step(S,dt){
  if(S.over)return;
  S.t+=dt;S.rt=(S.rt||0)+dt/(S.speed||1);
  // Produktion: Abgabe kommt aus der Regeneration, nie aus dem Vorrat. Pro Zelle gilt: Abgabe <= Regeneration (bei voller Zelle: n.full bzw. regen)
+ // Zufluss in volle Zellen läuft weiter, wenn diese ihn über eigene Stränge weiterreichen; nur Sackgassen-Ziele (voll, ohne Abgang) werden nicht beliefert
+ const conn=new Set();for(const s of S.strands)if(!s.dead&&s.len>=linkLen(s.from,s.to)-.01)conn.add(s.from);
+ const blocked=s=>s.to.owner===s.owner&&s.to.e>=s.to.cap-1&&!conn.has(s.to);
  const act=new Map();
- for(const s of S.strands){s.rate=0;if(s.dead)continue;
-  if(s.len>=linkLen(s.from,s.to)-.01&&!(s.to.owner===s.owner&&s.to.e>=s.to.cap-.5)){if(!act.has(s.from))act.set(s.from,[]);act.get(s.from).push(s)}}
+ for(const s of S.strands){s.rate=0;if(s.dead)continue;s.tok=Math.min(MAXR,(s.tok===undefined?MAXR:s.tok)+dt*MAXR);
+  if(s.len>=linkLen(s.from,s.to)-.01&&!blocked(s)){if(!act.has(s.from))act.set(s.from,[]);act.get(s.from).push(s)}}
  for(const n of S.nodes){if(n.hit>0)n.hit-=dt;if(!n.owner)continue;
   const list=act.get(n)||[],full=n.e>=n.cap-.01,budget=full?(n.full||n.regen):n.regen,out=Math.min(list.length,budget);
   for(const s of list)s.rate=out/list.length;
@@ -211,9 +214,12 @@ function step(S,dt){
  for(const n of S.nodes){ // Knoten am Maximum geben zusätzlich eingehende Energie sofort über ihre Stränge ab
   if(!(n.over>0))continue;
   if(n.e<n.cap-3){n.over=0;continue}
-  const outs=S.strands.filter(s=>!s.dead&&s.from===n&&s.len>=linkLen(n,s.to)-.01&&!(s.to.owner===s.owner&&s.to.e>=s.to.cap-.5));
+  const outs=S.strands.filter(s=>!s.dead&&s.from===n&&s.len>=linkLen(n,s.to)-.01&&!blocked(s));
   if(!outs.length){n.over=0;continue}
-  for(let g=0;g<60;g++){const s=outs[(n.rr=(n.rr||0)+1)%outs.length];if(n.over<1)break;s.pk.push(0);n.over-=1} // Plus-Zellen: Paket zählt beim Freund doppelt
+  let skipped=0; // Durchsatz je Strang ist begrenzt (MAXR/s), so entsteht in Kreisen keine unendliche Verstärkung
+  for(let g=0;g<60;g++){const s=outs[(n.rr=(n.rr||0)+1)%outs.length];if(n.over<1)break;
+   if(!(s.tok>=1)){if(++skipped>=outs.length)break;continue}
+   skipped=0;s.tok-=1;s.pk.push(0);n.over-=1} // Plus-Zellen: Paket zählt beim Freund doppelt
   if(n.over>4)n.over=4;
  }
  S.strands=S.strands.filter(s=>!s.dead&&s.from.owner===s.owner);
